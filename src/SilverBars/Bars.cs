@@ -174,7 +174,27 @@ namespace SilverBars
                     it.rotationOffset = like.rotationOffset;
                     it.positionOffset = like.positionOffset;
                     it.floorYOffset = like.floorYOffset;
-                    Plugin.Log.LogInfo($"{spec.name}: posed like the {like.itemName} (resting {like.restingRotation}, held {like.rotationOffset} at {like.positionOffset}; its size at rest {size})");
+                    if (!it.twoHanded)
+                    {
+                        // 0.1.4: held, a one-handed bar showed its end face on (its length pointing away). Its held pose is turned a
+                        // quarter about the hand's up axis (the bar's third axis: neither its length nor the floor's up), so its length
+                        // runs across the view like the Gold bar's. Only the hold changes; on the floor it lies as before.
+                        var up = Quaternion.Inverse(rest) * Vector3.up;
+                        var length = turn * Vector3.right;
+                        var axis = Vector3.Cross(up, length);
+                        if (axis.sqrMagnitude > 1e-4f)
+                            it.rotationOffset = (Quaternion.Euler(like.rotationOffset) * Quaternion.AngleAxis(90f, axis.normalized)).eulerAngles;
+                    }
+                    else if (v == 1000)
+                    {
+                        // 0.1.4: the Cash register's resting rotation stood the $1,000 bar on its end. It keeps the register's hold but
+                        // gets its own rest: the mesh as built (flat on its wide face, long side down) with no resting rotation, and the
+                        // hold rotation takes up the turn the mesh no longer has, so in the hands it looks exactly as before.
+                        it.rotationOffset = (Quaternion.Euler(like.rotationOffset) * turn).eulerAngles;
+                        it.restingRotation = Vector3.zero;
+                        turn = Quaternion.identity;
+                    }
+                    Plugin.Log.LogInfo($"{spec.name}: posed like the {like.itemName} (its resting {like.restingRotation}, held {like.rotationOffset} at {like.positionOffset}; its size at rest {size}); this bar: resting {it.restingRotation}, held {it.rotationOffset}");
                 }
                 catch (Exception e) { turn = Quaternion.identity; Plugin.Log.LogWarning($"Couldn't pose {spec.name} like the {like.itemName}; it lies as built: {e.Message}"); }
             }

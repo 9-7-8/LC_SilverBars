@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+- Held, the $1, $10 and $100 bars show their long side across your view, like the Gold bar, instead of their end.
+- The $1,000 bar lies flat on the floor on its wide face (it stood on its end). It is held as before.
+
 ## 0.1.3
 - The $1, $10 and $100 bars are held lying across your hand, the way the Gold bar is, instead of upright like a stick.
 - A greyer, brushed silver with real metal shading (it looked almost pure white under a light), and only a very faint glow in the dark.
