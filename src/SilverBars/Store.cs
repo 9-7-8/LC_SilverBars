@@ -87,6 +87,9 @@ namespace SilverBars
             catch (Exception e) { Plugin.Log.LogWarning("Couldn't put the bars in the store: " + e); }
         }
 
+        /// <summary>The buy page of the bar worth v (for the self-test).</summary>
+        internal static TerminalNode BuyNodeFor(int v) => made.TryGetValue(v, out var m) ? m.buy : null;
+
         static string Short(int v) => v >= 1000 ? v / 1000 + "K" : v.ToString();
 
         /// <summary>Sales never apply to bars (whoever set the sales).</summary>
@@ -98,29 +101,47 @@ namespace SilverBars
             for (int i = 0; i < list.Length && i < sales.Length; i++) if (list[i] is Item it && it.spawnPrefab != null && it.spawnPrefab.GetComponent<SilverBar>() != null) sales[i] = 100;
         }
 
-        // "silver 1000", "silver bar 1000", "silver bars $1000", "silver 1k", "silver10k" (after the game took out punctuation: "1,000" is "1000")
-        static readonly Regex Typed = new Regex(@"\bsilver\s*(?:bars?\s*)?\$?\s*(\d+)\s*(k)?(?=\s|$)", RegexOptions.Compiled);
+        // "silver 1000", "silver bar 1000", "silver bars $10000", "silver 1,000", "silver 1k", "silver10k", "silver bar ten thousand"
+        // (the game takes out punctuation first, so "1,000" is usually "1000" by then; both are read)
+        static readonly Regex Typed = new Regex(
+            @"\bsilver\s*(?:bars?\s*)?\$?\s*(?:(\d{1,3}(?:,\d{3})+|\d+)\s*(k)?|(ten\s*thousand|one\s*thousand|thousand|one\s*hundred|hundred|ten|one))(?=\s|$)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        /// <summary>Typed text with each bar's name turned into its keyword ("buy silver bar 1,000 3" is "buy silverthousand 3").</summary>
+        internal static string Rewrite(string typed)
+        {
+            if (typed == null || typed.IndexOf("silver", StringComparison.OrdinalIgnoreCase) < 0) return typed;
+            return Typed.Replace(typed, m =>
+            {
+                long n;
+                if (m.Groups[3].Success)
+                {
+                    var w = Regex.Replace(m.Groups[3].Value.ToLowerInvariant(), @"\s+", "");
+                    n = w == "tenthousand" ? 10000 : w.EndsWith("thousand") ? 1000 : w.EndsWith("hundred") ? 100 : w == "ten" ? 10 : 1;
+                }
+                else if (!long.TryParse(m.Groups[1].Value.Replace(",", ""), out n)) return m.Value;
+                if (m.Groups[2].Success) n *= 1000;
+                return n <= int.MaxValue && words.TryGetValue((int)n, out var k) ? k : m.Value;
+            });
+        }
 
         /// <summary>The game's ParsePlayerSentence reads the typed text through RemovePunctuation first; the bar names become their keywords there.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(Terminal), "RemovePunctuation")]
         static void Words(ref string __result)
         {
-            if (!Plugin.StoreOn.Value || __result == null || __result.IndexOf("silver", StringComparison.Ordinal) < 0) return;
-            __result = Typed.Replace(__result, m =>
-            {
-                if (!long.TryParse(m.Groups[1].Value, out long n)) return m.Value;
-                if (m.Groups[2].Success) n *= 1000;
-                return n <= int.MaxValue && words.TryGetValue((int)n, out var w) ? w : m.Value;
-            });
+            if (Plugin.StoreOn.Value) __result = Rewrite(__result);
         }
 
-        /// <summary>Store Sections (soft): the bars are its section SILVER BARS, through its Api.SetSection (Store Sections 0.1.1).</summary>
+        /// <summary>Store Sections (soft): the bars are its section SILVER BARS, added with its Api.AddSection (0.2.0; after FUN) and
+        /// filled with Api.SetSection (0.1.1 has only that: the section then comes just above OTHER).</summary>
         static void Section()
         {
             if (sectioned || !BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(SectionsGuid)) return;
             sectioned = true;
             try
             {
+                var api = AccessTools.TypeByName("StoreSectionsMod.Api");
+                AccessTools.Method(api, "AddSection", new[] { typeof(string), typeof(string), typeof(int) })?.Invoke(null, new object[] { "SILVER BARS", "SILVER BARS", 600 });
                 var set = AccessTools.Method(AccessTools.TypeByName("StoreSectionsMod.Api"), "SetSection", new[] { typeof(string), typeof(string) });
                 if (set == null) { Plugin.Log.LogInfo("Store Sections has no Api.SetSection (0.1.1 or later has it): the bars are in its OTHER section"); return; }
                 foreach (var v in Bars.Values) set.Invoke(null, new object[] { Bars.Items[v].itemName, "SILVER BARS" });

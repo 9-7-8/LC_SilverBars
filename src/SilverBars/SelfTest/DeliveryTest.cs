@@ -21,6 +21,9 @@ namespace SilverBars
     /// 7. the caller's message after the first drop, and "Delivered: 25 bars worth $34567, in 2 drops." after the last;
     /// 8. the local player grabs one bar through the game's own path (BeginGrabObject, looking at it) and holds it;
     /// 9. back in orbit, after the game's save: nothing owed in memory or in the save file.
+    /// 0.1.1: the store words are read however they're typed (commas, "bar"/"bars", "1k", "ten thousand"), through the game's own
+    /// RemovePunctuation and ParsePlayerSentence too; and pictures (FACTs, never a FAIL): BepInEx/svb-icon-V.png, svb-bars.png,
+    /// svb-held-V.png, svb-store-*.png and svb-store.txt.
     /// Lines start "SVB FACT" / "SVB PASS" / "SVB FAIL"; the last is "SVB RESULT PASSED" or "SVB RESULT FAILED: ...".</summary>
     internal static class DeliveryTest
     {
@@ -95,9 +98,228 @@ namespace SilverBars
                 Check(bars.All(x => x.it.creditsWorth == Mathf.Max(x.it.spawnPrefab.GetComponent<SilverBar>().Denomination, Mathf.RoundToInt(x.it.spawnPrefab.GetComponent<SilverBar>().Denomination * Plugin.PriceMultiplier.Value))), "store_price_is_value", $"multiplier {Plugin.PriceMultiplier.Value}");
                 term.SetItemSales();
                 Check(bars.All(x => term.itemSalesPercentages.Length > x.i && term.itemSalesPercentages[x.i] == 100), "bars_never_on_sale");
+                // 0.1.1: the typed names, read the way the player types them (case, commas, "bar" or "bars", digits or words)
+                var cases = new[] { ("buy silver bar 1,000 3", "buy silverthousand 3"), ("buy silver bar 1000 3", "buy silverthousand 3"),
+                    ("buy silver bars 10000", "buy silvertenthousand"), ("buy silver bar 10000 2", "buy silvertenthousand 2"),
+                    ("buy silver bars $10,000", "buy silvertenthousand"), ("buy silver 1k", "buy silverthousand"),
+                    ("buy silver bar ten thousand", "buy silvertenthousand"), ("buy Silver Bar $100", "buy silverhundred"), ("buy silver 1 4", "buy silverone 4") };
+                var wrong = cases.Select(c => (c.Item1, want: c.Item2, got: Store.Rewrite(c.Item1.ToLowerInvariant()))).Where(x => x.got != x.want).ToList();
+                Check(wrong.Count == 0, "store_words", wrong.Count == 0 ? $"{cases.Length} ways of typing read right"
+                    : string.Join("; ", wrong.Select(x => $"\"{x.Item1}\" read as \"{x.got}\", expected \"{x.want}\"")));
                 var rp = AccessTools.Method(typeof(Terminal), "RemovePunctuation");
-                string a = rp.Invoke(term, new object[] { "buy silver bar 1,000 3" }) as string, b = rp.Invoke(term, new object[] { "buy silver 10k" }) as string;
-                Check(a == "buy silverthousand 3" && b == "buy silvertenthousand", "store_words", $"\"{a}\", \"{b}\"");
+                var patches = Harmony.GetPatchInfo(rp);
+                Fact($"remove_punctuation_patches = prefixes [{string.Join(", ", patches?.Prefixes.Select(x => x.owner) ?? new string[0])}], " +
+                    $"postfixes [{string.Join(", ", patches?.Postfixes.Select(x => x.owner) ?? new string[0])}], transpilers [{string.Join(", ", patches?.Transpilers.Select(x => x.owner) ?? new string[0])}]");
+                string viaGame = null;
+                try { viaGame = rp.Invoke(term, new object[] { "buy silver bar 1,000 3" }) as string; } catch (Exception e) { viaGame = "error " + e.Message; }
+                Check(viaGame == "buy silverthousand 3", "store_words_in_game", $"the game's RemovePunctuation gave \"{viaGame}\"");
+                ParseCheck(term, "buy silver bar 1,000 3", 1000, 3);
+                ParseCheck(term, "buy silver bars 10000", 10000, 1);
+            }
+
+            /// <summary>The game's own ParsePlayerSentence on typed text: the bar's buy page and the amount.</summary>
+            static void ParseCheck(Terminal t, string typed, int v, int amount)
+            {
+                string text = t.screenText.text, cur = t.currentText;
+                int added = t.textAdded;
+                var node = t.currentNode;
+                TerminalNode got = null; string err = null; int amt = -1;
+                try
+                {
+                    t.currentNode = null;
+                    t.screenText.text = text + typed;
+                    t.modifyingText = false;
+                    t.currentText = t.screenText.text;
+                    t.textAdded = typed.Length;
+                    got = t.ParsePlayerSentence();
+                    amt = t.playerDefinedAmount;
+                }
+                catch (Exception e) { err = e.GetType().Name + " " + e.Message; }
+                finally
+                {
+                    try { t.screenText.text = text; t.currentText = cur; t.textAdded = added; t.currentNode = node; t.modifyingText = false; } catch { }
+                }
+                var want = Store.BuyNodeFor(v);
+                Check(err == null && got != null && got == want && amt == amount, $"store_parse_{v}",
+                    err ?? $"\"{typed}\" gave {(got == null ? "no page" : got.name)} (want {want?.name}), amount {amt} (want {amount})");
+            }
+
+            // ---- pictures (0.1.1): never a FAIL; each is a FACT "picture = ..." or "picture_<name> = couldn't ..." ----
+
+            static IEnumerator Picture(string name)
+            {
+                yield return new WaitForEndOfFrame();
+                try
+                {
+                    ScreenCapture.CaptureScreenshot(Path.Combine(Paths.BepInExRootPath, $"svb-{name}.png"));
+                    Fact($"picture = svb-{name}.png");
+                }
+                catch (Exception e) { Fact($"picture_{name} = couldn't: {e.Message}"); }
+                yield return new WaitForSeconds(0.4f);
+            }
+
+            static void SaveIcon(int v)
+            {
+                var sp = Bars.Items[v].itemIcon;
+                if (sp == null || sp.texture == null) { Fact($"picture_icon_{v} = no icon"); return; }
+                var r = sp.textureRect;
+                var rt = RenderTexture.GetTemporary(sp.texture.width, sp.texture.height, 0, RenderTextureFormat.ARGB32);
+                var prev = RenderTexture.active;
+                Graphics.Blit(sp.texture, rt);
+                RenderTexture.active = rt;
+                var copy = new Texture2D((int)r.width, (int)r.height, TextureFormat.RGBA32, false);
+                copy.ReadPixels(new Rect(r.x, r.y, r.width, r.height), 0, 0);
+                copy.Apply();
+                RenderTexture.active = prev;
+                RenderTexture.ReleaseTemporary(rt);
+                File.WriteAllBytes(Path.Combine(Paths.BepInExRootPath, $"svb-icon-{v}.png"), copy.EncodeToPNG());
+                Destroy(copy);
+                Fact($"picture = svb-icon-{v}.png ({(int)r.width}x{(int)r.height})");
+            }
+
+            static void Stand(GameNetcodeStuff.PlayerControllerB me, Vector3 stand)
+            {
+                if (Physics.Raycast(stand + Vector3.up * 1.5f, Vector3.down, out var floor, 4f, StartOfRound.Instance.collidersAndRoomMaskAndDefault, QueryTriggerInteraction.Ignore)) stand = floor.point;
+                bool cc = me.thisController != null && me.thisController.enabled;
+                if (me.thisController != null) me.thisController.enabled = false;
+                me.TeleportPlayer(stand);
+                me.transform.position = stand;
+                if (me.thisController != null) me.thisController.enabled = cc;
+            }
+
+            static IEnumerator Aim(GameNetcodeStuff.PlayerControllerB me, Func<Vector3> at, float secs)
+            {
+                float until = Time.time + secs;
+                while (Time.time < until)
+                {
+                    var to = at() - me.gameplayCamera.transform.position;
+                    me.thisPlayerBody.rotation = Quaternion.LookRotation(new Vector3(to.x, 0f, to.z));
+                    me.cameraUp = Mathf.Clamp(Mathf.Atan2(-to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg, -80f, 80f);
+                    me.gameplayCamera.transform.localEulerAngles = new Vector3(me.cameraUp, 0f, 0f);
+                    yield return null;
+                }
+            }
+
+            static void Drop(GameNetcodeStuff.PlayerControllerB me)
+            {
+                try { if (me.currentlyHeldObjectServer != null) me.DiscardHeldObject(); } catch (Exception e) { Fact("drop = " + e.Message); }
+            }
+
+            /// <summary>svb-icon-V.png (each bar's icon), svb-bars.png (the five side by side on the ground, lit, from a set spot),
+            /// svb-held-V.png (first person, holding each), svb-store-*.png and svb-store.txt (the store page). The five are
+            /// spawned for this and taken away again.</summary>
+            IEnumerator Pictures(StartOfRound sor)
+            {
+                var me = sor.localPlayerController;
+                Drop(me);
+                yield return new WaitForSeconds(0.6f);
+                foreach (var v in Bars.Values)
+                    try { SaveIcon(v); } catch (Exception e) { Fact($"picture_icon_{v} = couldn't: {e.Message}"); }
+
+                var fwd = me.transform.forward; fwd.y = 0f;
+                if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+                fwd.Normalize();
+                var right = Vector3.Cross(Vector3.up, fwd);
+                var center = me.transform.position + fwd * 3f;
+                var laid = new List<(int v, GrabbableObject g)>();
+                GameObject lamp = null;
+                try
+                {
+                    var order = Bars.Values.OrderBy(x => x).ToArray();
+                    for (int i = 0; i < order.Length; i++)
+                    {
+                        var at = center + right * ((i - 2) * 0.8f);
+                        if (Physics.Raycast(at + Vector3.up * 2f, Vector3.down, out var hit, 6f, StartOfRound.Instance.collidersAndRoomMaskAndDefault, QueryTriggerInteraction.Ignore)) at = hit.point;
+                        laid.Add((order[i], Bars.Spawn(order[i], at + Vector3.up * 0.2f, null, false)));
+                    }
+                    if (me.nightVision != null)
+                    {
+                        lamp = Instantiate(me.nightVision.gameObject, center + Vector3.up * 2.5f - fwd, Quaternion.identity);
+                        lamp.SetActive(true);
+                        var l = lamp.GetComponent<Light>();
+                        if (l != null) { l.enabled = true; l.range = 10f; }
+                    }
+                }
+                catch (Exception e) { Fact("picture_bars = couldn't lay them out: " + e.Message); }
+                yield return new WaitForSeconds(2.5f);
+                if (laid.Count > 0)
+                {
+                    try { Stand(me, center - fwd * 2.4f); } catch (Exception e) { Fact("picture_stand = " + e.Message); }
+                    yield return Aim(me, () => center + Vector3.up * 0.1f, 0.8f);
+                    yield return Picture("bars");
+                }
+
+                foreach (var (v, g) in laid)
+                {
+                    if (g == null) continue;
+                    try { var to = g.transform.position - fwd * 1.2f; Stand(me, to); } catch (Exception e) { Fact("picture_stand = " + e.Message); }
+                    yield return Aim(me, () => g.transform.position, 0.8f);
+                    try { me.BeginGrabObject(); } catch (Exception e) { Fact($"picture_held_{v} = grab: {e.Message}"); }
+                    yield return new WaitForSeconds(1.5f);
+                    if (me.currentlyHeldObjectServer != g) { Fact($"picture_held_{v} = couldn't pick it up"); continue; }
+                    me.cameraUp = 8f;
+                    me.gameplayCamera.transform.localEulerAngles = new Vector3(me.cameraUp, 0f, 0f);
+                    yield return new WaitForSeconds(0.5f);
+                    yield return Picture($"held-{v}");
+                    Drop(me);
+                    yield return new WaitForSeconds(0.8f);
+                }
+                foreach (var (_, g) in laid)
+                    try { if (g != null && g.NetworkObject != null && g.NetworkObject.IsSpawned) g.NetworkObject.Despawn(true); } catch (Exception e) { Fact("picture_cleanup = " + e.Message); }
+                if (lamp != null) Destroy(lamp);
+
+                // the store page, at the ship's terminal
+                var t = FindObjectOfType<Terminal>();
+                if (t == null) { Fact("picture_store = no terminal"); yield break; }
+                bool open = false;
+                Vector3 screen = t.terminalUIScreen != null ? t.terminalUIScreen.transform.position : t.transform.position;
+                try
+                {
+                    var node = t.terminalTrigger != null ? t.terminalTrigger.playerPositionNode : null;
+                    var face = t.terminalUIScreen != null ? t.terminalUIScreen.transform.forward : t.transform.forward;
+                    face.y = 0f;
+                    Stand(me, node != null ? node.position : screen - face.normalized * 0.9f);
+                    t.BeginUsingTerminal();
+                    open = true;
+                }
+                catch (Exception e) { Fact("picture_store = couldn't open the terminal: " + e.Message); }
+                if (!open) yield break;
+                yield return new WaitForSeconds(0.6f);
+                string page = null;
+                try
+                {
+                    for (int i = 0; i < 3 && t.currentNode != null && t.currentNode.acceptAnything; i++) Type(t, "help");
+                    page = Type(t, "store");
+                    File.WriteAllText(Path.Combine(Paths.BepInExRootPath, "svb-store.txt"), page);
+                    Fact($"store_page = svb-store.txt; SILVER BARS heading {(page.Contains("SILVER BARS:") ? "shown" : "not shown")}");
+                }
+                catch (Exception e) { Fact("picture_store = couldn't type: " + e.Message); }
+                yield return new WaitForSeconds(0.8f);
+                if (page != null)
+                {
+                    int at = page.IndexOf("SILVER BARS:", StringComparison.Ordinal);
+                    var spots = new List<(string name, float value)> { ("store-top", 1f), ("store-bottom", 0f) };
+                    if (at >= 0) spots.Insert(1, ("store-silver", Mathf.Clamp01(1f - (float)at / page.Length)));
+                    foreach (var (name, value) in spots)
+                    {
+                        try { if (t.scrollBarVertical != null) t.scrollBarVertical.value = value; } catch { }
+                        yield return Aim(me, () => screen, 0.5f);
+                        yield return Picture(name);
+                    }
+                }
+                try { t.QuitTerminal(); } catch (Exception e) { Fact("quit_terminal = " + e.Message); }
+                yield return new WaitForSeconds(0.5f);
+            }
+
+            static string Type(Terminal t, string words)
+            {
+                string before = t.screenText.text;
+                t.screenText.text = before + words;
+                t.modifyingText = false;
+                t.currentText = t.screenText.text;
+                t.textAdded = words.Length;
+                t.OnSubmit();
+                return t.screenText.text;
             }
 
             IEnumerator Run(StartOfRound sor)
@@ -203,6 +425,9 @@ namespace SilverBars
                     Check(held != null && got.Contains(held) && held.playerHeldBy == me, "grab_one",
                         held == null ? $"nothing in hand (aimed at {piece.itemProperties.itemName})" : $"holding {held.itemProperties.itemName} ${held.scrapValue}");
                 }
+
+                Fact("pictures = taking them (never a FAIL)");
+                yield return StartCoroutine(Pictures(sor));
 
                 Check(Api.Owed == 0, "owed_cleared_in_memory", $"owed {Api.Owed}");
                 Fact("waiting for orbit to read the save");

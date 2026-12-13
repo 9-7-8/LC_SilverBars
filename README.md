@@ -8,7 +8,7 @@ worth exactly their value, whatever other mods do to scrap values. Amounts are p
 This page is for developers and modders; players want the [store page](release/README.md).
 
 - **Changelog:** [release/CHANGELOG.md](release/CHANGELOG.md). **Licence:** GPL-3.0, [LICENSE](LICENSE).
-- Plugin GUID `nine78.silverbars`, version 0.1.0. Hard dependency: BepInEx 5. Soft: LethalConfig, Store Sections 0.1.1 (the bars'
+- Plugin GUID `nine78.silverbars`, version 0.1.1. Hard dependency: BepInEx 5. Soft: LethalConfig, Store Sections 0.2.0 (the bars'
   own store section), DawnLib (its save keeps the bars).
 - **Every player needs it** (the bars are network objects, and the store list must match).
 - **Status: pre-release.** Built and checked in code; not run in the game yet.
@@ -75,13 +75,15 @@ bar's, or HDRP/Lit) made silver and metallic; sounds and hold animations from th
 ones); the inventory icon is drawn in code. Each bar has its own `Item` and network prefab with a fixed `GlobalObjectIdHash`
 (0x53564230 + index), added to `allItemsList` (the game's save) and to DawnLib under `silverbars:silver_bar_<value>`.
 
-| Bar | Size (m) | Weight | Hands |
+| Item name | Size (m) | Weight | Hands |
 |---|---|---|---|
-| $1 | 0.15 × 0.04 × 0.07 | 2 lb | one |
-| $10 | 0.21 × 0.05 × 0.09 | 4 lb | one |
-| $100 | 0.30 × 0.075 × 0.135 | 9 lb | one |
-| $1,000 | 0.48 × 0.12 × 0.21 | 22 lb | two |
-| $10,000 | six bars, 0.40 × 0.30 × 0.54 | 60 lb | two |
+| Silver bar $1 | 0.15 × 0.04 × 0.07 | 2 lb | one |
+| Silver bar $10 | 0.21 × 0.05 × 0.09 | 4 lb | one |
+| Silver bar $100 | 0.30 × 0.075 × 0.135 | 9 lb | one |
+| Silver bar $1,000 | 0.48 × 0.12 × 0.21 | 22 lb | two |
+| Silver bars $10,000 | six bars, 0.40 × 0.30 × 0.54 | 60 lb | two |
+
+The $10,000 item is "Silver bars" (plural) because it is a stack; the others are "Silver bar". Typing either works in the store.
 
 They never spawn on moons unless a pack turns on `Moons/AddToMoonLoot`.
 
@@ -92,9 +94,12 @@ delivered, if you wanted to for any reason". In a `Terminal.Awake` prefix (as Le
 `buyableItemsList` with a buy keyword, confirm and info nodes, so the game's own order and dropship bring them. Price = value ×
 `Store/PriceMultiplier` (1): buying and selling again never makes money. `SetItemSales` postfix: bars are always at 100%.
 Keywords `silverone`, `silverten`, `silverhundred`, `silverthousand`, `silvertenthousand` (the game reads the first number in a
-command as the amount, so keywords can't have digits); a `RemovePunctuation` postfix turns typed `silver 1000`, `silver bar $1,000`,
-`silver 1k` or `silver10k` into them, so `buy silver bar 1000 3` buys three. With Store Sections 0.1.1, `StoreSectionsMod.Api.SetSection`
-puts them in SILVER BARS; without it they're together at the end of the list.
+command as the amount, so keywords can't have digits); a `RemovePunctuation` postfix (`Store.Rewrite`) turns what's typed into them:
+`silver` or `silver bar` or `silver bars`, an optional `$`, then the value as digits (`1000`, `1,000`), with `k` (`1k`, `10k`), or in
+words (`one`, `ten`, `hundred`, `thousand`, `ten thousand`). So `buy silver bar 1,000 3` buys three $1,000 bars and
+`buy silver bars 10000` one stack. With Store Sections 0.2.0 the bars get their own section, added with
+`StoreSectionsMod.Api.AddSection("SILVER BARS", "SILVER BARS", 600)` (after FUN) and filled with `Api.SetSection`; with 0.1.1 only
+`SetSection` exists and the section comes just above OTHER; without Store Sections they're together at the end of the list.
 
 ### Settings (`BepInEx/config/nine78.silverbars.cfg`, or LethalConfig)
 

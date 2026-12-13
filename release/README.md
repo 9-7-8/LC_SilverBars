@@ -12,9 +12,9 @@ A bar is always worth exactly its value, whatever your other mods do to scrap.
 
 - **Payouts that can't go wrong.** Mods that reward your crew can pay in bars instead of changing your credits behind your back.
   Big rewards come down on the dropship at the Company, a few drops if it's a lot, with a message when it's all there.
-- **In the store.** Buy bars at the terminal (`buy silver 1000`, `buy silver 1k`) and the dropship brings them. They cost exactly
+- **In the store.** Buy bars at the terminal (`buy silver bar 1000`, `buy silver bars 10,000`, `buy silver 1k 3`) and the dropship brings them. They cost exactly
   what they're worth and are never on sale, so it's a way to carry savings around, not to print money.
-- **Five sizes.** A palm-sized $1 ingot up to a two-handed stack of $10,000 bars. The heavier the value, the heavier the bar.
+- **Five sizes.** Silver bar $1, $10, $100 and $1,000, and Silver bars $10,000: from a palm-sized ingot up to a two-handed stack of six. The heavier the value, the heavier the bar.
 - **Its own store section** with Store Sections installed.
 
 ## Good to know
