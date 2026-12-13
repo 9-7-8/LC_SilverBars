@@ -274,7 +274,8 @@ namespace SilverBars
                     if (r == null || mf == null || mf.sharedMesh == null) continue;
                     var local = mf.sharedMesh.bounds.size; var world = r.bounds.size;
                     Fact($"pose_{v} = rotation {g.transform.eulerAngles}, resting {g.itemProperties.restingRotation}, mesh {local}, on the floor {world}, hit ground {g.hasHitGround}");
-                    Check(Mathf.Abs(world.y - local.y) < 0.15f * local.y + 0.01f, $"lies_flat_{v}", $"height on the floor {world.y:0.000} m, its mesh's height {local.y:0.000} m");
+                    float least = Mathf.Min(local.x, Mathf.Min(local.y, local.z));   // the meshes' long axis can be any local axis (turned to pose)
+                    Check(world.y <= least * 1.1f + 0.005f, $"lies_flat_{v}", $"height on the floor {world.y:0.000} m, its mesh's smallest side {least:0.000} m");
                 }
                 // for the picture only: each bar turned about the up axis so its length runs across the view (seen end on, a flat
                 // bar pointing at the camera looked upright in 0.1.3 and 0.1.4's pictures)
