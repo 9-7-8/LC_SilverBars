@@ -8,7 +8,7 @@ worth exactly their value, whatever other mods do to scrap values. Amounts are p
 This page is for developers and modders; players want the [store page](release/README.md).
 
 - **Changelog:** [release/CHANGELOG.md](release/CHANGELOG.md). **Licence:** GPL-3.0, [LICENSE](LICENSE).
-- Plugin GUID `nine78.silverbars`, version 0.1.2. Hard dependency: BepInEx 5. Soft: LethalConfig, Store Sections 0.2.0 (the bars'
+- Plugin GUID `nine78.silverbars`, version 0.1.3. Hard dependency: BepInEx 5. Soft: LethalConfig, Store Sections 0.2.0 (the bars'
   own store section), DawnLib (its save keeps the bars).
 - **Every player needs it** (the bars are network objects, and the store list must match).
 - **Status: pre-release.** Built and checked in code; not run in the game yet.
@@ -74,11 +74,12 @@ bigger values; the $10,000 one is a stack of six bars. The material is the game'
 bar's, or HDRP/Lit) made silver and metallic; sounds and hold animations from the Gold bar (and the Large axle for the two-handed
 ones); the inventory icon is drawn in code
 (a silver ingot filling the frame, outlined, with the value in a 5x7 pixel font).
-Since 0.1.2 the material is a light silver (metallic 0.7, smoothness 0.75) with a faint emissive glow (exposure weight 0), so it reads
-in the dark (fully metallic showed black where there was nothing to reflect). Pose (`Bars.Fit`, at the first `StartOfRound.Awake`):
+Since 0.1.3 the material is a grey silver (base 0.74/0.76/0.79, metallic 0.6, smoothness 0.55: brushed metal without a reflection
+probe; fully metallic showed black, 0.1.2's lighter one white) with a very faint emissive glow (0.025, exposure weight 0) for the dark. Pose (`Bars.Fit`, at the first `StartOfRound.Awake`):
 each bar copies `restingRotation`, `rotationOffset`, `positionOffset` and `floorYOffset` from the game's Gold bar (two-handed bars: the
 Cash register, else the V-type engine, else the Large axle), and its mesh is turned so that in that item's resting pose the bar lies flat
-with its length along the item's longest side (measured from its meshes). Logged as `<bar>: posed like the <item> (...)`. Each bar has its own `Item` and network prefab with a fixed `GlobalObjectIdHash`
+with its length along the item's longest side (measured from its meshes); one-handed bars take the Gold bar's other flat side as their
+length (0.1.3), so they lie across the hand as the Gold bar does. Logged as `<bar>: posed like the <item> (...)`. Each bar has its own `Item` and network prefab with a fixed `GlobalObjectIdHash`
 (0x53564230 + index), added to `allItemsList` (the game's save) and to DawnLib under `silverbars:silver_bar_<value>`.
 
 | Item name | Size (m) | Weight | Hands |

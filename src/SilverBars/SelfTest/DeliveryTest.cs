@@ -181,7 +181,7 @@ namespace SilverBars
                 if (hd != null)
                 {
                     hd.lightDimmer = 1f;
-                    hd.SetIntensity(30000f, UnityEngine.Rendering.HighDefinition.LightUnit.Lumen);
+                    hd.SetIntensity(10000f, UnityEngine.Rendering.HighDefinition.LightUnit.Lumen);
                     hd.SetRange(15f);
                 }
                 return lamp;

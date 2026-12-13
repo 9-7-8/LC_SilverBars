@@ -18,7 +18,7 @@ namespace SilverBars
     public class Plugin : BaseUnityPlugin
     {
         /// <summary>The plugin's GUID, for [BepInDependency].</summary>
-        public const string Guid = "nine78.silverbars", Name = "Silver Bars", Version = "0.1.2";
+        public const string Guid = "nine78.silverbars", Name = "Silver Bars", Version = "0.1.3";
         internal const string Description = "Silver bars worth $1 to $10,000 that keep their value: other mods can pay out in bars, and the store sells them at face value.";
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Enabled, StoreOn, MoonLoot;

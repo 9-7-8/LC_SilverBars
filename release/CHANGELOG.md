@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+- The $1, $10 and $100 bars are held lying across your hand, the way the Gold bar is, instead of upright like a stick.
+- A greyer, brushed silver with real metal shading (it looked almost pure white under a light), and only a very faint glow in the dark.
+
 ## 0.1.2
 - The bars lie flat on the floor (the $10,000 one as a stack), and are held the way the game's own Gold bar is; the two-handed $1,000 bar and $10,000 stack are carried in front of you like the game's big scrap (before, the $1,000 bar couldn't be seen in your hands).
 - A bright, clearly silver metal that you can still see in the dark, with a faint glow.

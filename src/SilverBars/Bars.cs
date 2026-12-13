@@ -165,7 +165,11 @@ namespace SilverBars
                 {
                     var rest = Quaternion.Euler(like.restingRotation.x, 0f, like.restingRotation.z);
                     var size = RestSize(like, rest);
-                    turn = Quaternion.Inverse(rest) * (size.z > size.x ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity);
+                    bool longZ = size.z > size.x;
+                    // 0.1.3: a one-handed bar takes the Gold bar's other flat side as its length: matched to its longest side, it sat in
+                    // the hand upright like a stick; this way it lies across the hand. On the floor it still lies flat (only turned).
+                    if (!it.twoHanded) longZ = !longZ;
+                    turn = Quaternion.Inverse(rest) * (longZ ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity);
                     it.restingRotation = like.restingRotation;
                     it.rotationOffset = like.rotationOffset;
                     it.positionOffset = like.positionOffset;
@@ -220,17 +224,17 @@ namespace SilverBars
             try { from = gold?.spawnPrefab?.GetComponentsInChildren<MeshRenderer>(true).Select(x => x.sharedMaterial).FirstOrDefault(m => m != null); } catch { }
             var mat = from != null ? new Material(from) : new Material(Shader.Find("HDRP/Lit"));
             mat.name = "SilverBars_Silver";
-            var silver = new Color(0.90f, 0.92f, 0.95f);
+            var silver = new Color(0.74f, 0.76f, 0.79f);   // 0.1.3: a grey silver (0.90 read as white under a lamp)
             foreach (var tex in new[] { "_BaseColorMap", "_MainTex", "_MaskMap", "_EmissiveColorMap" }) if (mat.HasProperty(tex)) mat.SetTexture(tex, null);
             foreach (var col in new[] { "_BaseColor", "_Color" }) if (mat.HasProperty(col)) mat.SetColor(col, silver);
-            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.7f);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.75f);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.6f);      // brushed metal, without needing a reflection probe
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.55f);
             if (mat.HasProperty("_EmissiveColor"))
             {
-                mat.SetColor("_EmissiveColor", new Color(0.16f, 0.17f, 0.19f));   // a faint silver glow, seen in the dark
+                mat.SetColor("_EmissiveColor", new Color(0.025f, 0.026f, 0.028f));   // a very faint glow: seen only in the dark
                 if (mat.HasProperty("_EmissiveExposureWeight")) mat.SetFloat("_EmissiveExposureWeight", 0f);
             }
-            if (mat.HasProperty("_EmissionColor")) { mat.EnableKeyword("_EMISSION"); mat.SetColor("_EmissionColor", new Color(0.16f, 0.17f, 0.19f)); }
+            if (mat.HasProperty("_EmissionColor")) { mat.EnableKeyword("_EMISSION"); mat.SetColor("_EmissionColor", new Color(0.025f, 0.026f, 0.028f)); }
             return mat;
         }
 
