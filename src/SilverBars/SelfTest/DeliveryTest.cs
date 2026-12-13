@@ -148,6 +148,16 @@ namespace SilverBars
 
             static IEnumerator Picture(string name)
             {
+                // 0.1.2: no tips over the picture (Company R&D's "Research this!" covered every shot)
+                GameObject tips = null;
+                try
+                {
+                    var hud = HUDManager.Instance;
+                    tips = hud != null && hud.tipsPanelAnimator != null ? hud.tipsPanelAnimator.gameObject : null;
+                    if (tips != null && tips.activeSelf) tips.SetActive(false); else tips = null;
+                }
+                catch (Exception e) { Fact("picture_tips = " + e.Message); }
+                yield return null;
                 yield return new WaitForEndOfFrame();
                 try
                 {
@@ -156,6 +166,25 @@ namespace SilverBars
                 }
                 catch (Exception e) { Fact($"picture_{name} = couldn't: {e.Message}"); }
                 yield return new WaitForSeconds(0.4f);
+                try { if (tips != null) tips.SetActive(true); } catch { }
+            }
+
+            /// <summary>A bright temporary lamp (a copy of the player's night-vision light, turned up through HDRP's light data).</summary>
+            static GameObject Lamp(GameNetcodeStuff.PlayerControllerB me, Vector3 at)
+            {
+                if (me.nightVision == null) return null;
+                var lamp = Instantiate(me.nightVision.gameObject, at, Quaternion.identity);
+                lamp.SetActive(true);
+                var l = lamp.GetComponent<Light>();
+                if (l != null) { l.enabled = true; l.range = 15f; }
+                var hd = lamp.GetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>();
+                if (hd != null)
+                {
+                    hd.lightDimmer = 1f;
+                    hd.SetIntensity(30000f, UnityEngine.Rendering.HighDefinition.LightUnit.Lumen);
+                    hd.SetRange(15f);
+                }
+                return lamp;
             }
 
             static void SaveIcon(int v)
@@ -232,13 +261,7 @@ namespace SilverBars
                         if (Physics.Raycast(at + Vector3.up * 2f, Vector3.down, out var hit, 6f, StartOfRound.Instance.collidersAndRoomMaskAndDefault, QueryTriggerInteraction.Ignore)) at = hit.point;
                         laid.Add((order[i], Bars.Spawn(order[i], at + Vector3.up * 0.2f, null, false)));
                     }
-                    if (me.nightVision != null)
-                    {
-                        lamp = Instantiate(me.nightVision.gameObject, center + Vector3.up * 2.5f - fwd, Quaternion.identity);
-                        lamp.SetActive(true);
-                        var l = lamp.GetComponent<Light>();
-                        if (l != null) { l.enabled = true; l.range = 10f; }
-                    }
+                    lamp = Lamp(me, center + Vector3.up * 2.5f - fwd);
                 }
                 catch (Exception e) { Fact("picture_bars = couldn't lay them out: " + e.Message); }
                 yield return new WaitForSeconds(2.5f);

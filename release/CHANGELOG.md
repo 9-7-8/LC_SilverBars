@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+- The bars lie flat on the floor (the $10,000 one as a stack), and are held the way the game's own Gold bar is; the two-handed $1,000 bar and $10,000 stack are carried in front of you like the game's big scrap (before, the $1,000 bar couldn't be seen in your hands).
+- A bright, clearly silver metal that you can still see in the dark, with a faint glow.
+- New inventory icons: a big silver bar (or the stack) with its value on it ($1, $10, $100, $1k, $10k).
+
 ## 0.1.1
 - Store: `buy silver bar 1,000 3` (a number with a comma, then how many) now buys three $1,000 bars. "silver bar" and "silver bars"
   both work, and so do values in words (`buy silver bar ten thousand`).

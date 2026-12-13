@@ -130,8 +130,10 @@ namespace SilverBars
 
         static void Dress(List<Item> list)
         {
-            var gold = list.FirstOrDefault(i => i != null && i.itemName == "Gold bar");
-            var big = list.FirstOrDefault(i => i != null && i.itemName == "Large axle") ?? list.FirstOrDefault(i => i != null && i.itemName == "V-type engine");
+            Item Named(string n) => list.FirstOrDefault(i => i != null && i.itemName == n && i.spawnPrefab != null);
+            var gold = Named("Gold bar");
+            // two-handed: held in front like the game's boxy two-handed scrap
+            var big = Named("Cash register") ?? Named("V-type engine") ?? Named("Large axle");
             foreach (var v in Values)
             {
                 var it = Items[v];
@@ -140,8 +142,8 @@ namespace SilverBars
                 {
                     it.grabSFX = gold?.grabSFX ?? like.grabSFX; it.dropSFX = gold?.dropSFX ?? like.dropSFX; it.pocketSFX = gold?.pocketSFX ?? like.pocketSFX;
                     if (!string.IsNullOrEmpty(like.grabAnim)) it.grabAnim = like.grabAnim;
-                    if (!it.twoHanded && gold != null) it.positionOffset = gold.positionOffset;
                 }
+                if (!dressed) Fit(v, like);
             }
             if (dressed) return;
             dressed = true;
@@ -149,18 +151,86 @@ namespace SilverBars
             foreach (var go in prefabs.Values) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
-        /// <summary>The game's own lit material (the Gold bar's, or HDRP/Lit), made silver.</summary>
+        /// <summary>0.1.2: the bar is posed and held the way the game's own item "like" is (the Gold bar; for two-handed bars the Cash
+        /// register, V-type engine or Large axle): its resting rotation, hold rotation and hold offset are copied, and the bar's mesh is
+        /// turned so that, in that item's resting pose, the bar lies flat on its wide face with its length along that item's longest
+        /// side. So it lies flat on the floor and sits in the hands as the game's item does. Without "like", it lies as built (flat).</summary>
+        static void Fit(int v, Item like)
+        {
+            var go = prefabs[v]; var it = Items[v]; var spec = Spec(v);
+            var turn = Quaternion.identity;
+            if (like != null)
+            {
+                try
+                {
+                    var rest = Quaternion.Euler(like.restingRotation.x, 0f, like.restingRotation.z);
+                    var size = RestSize(like, rest);
+                    turn = Quaternion.Inverse(rest) * (size.z > size.x ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity);
+                    it.restingRotation = like.restingRotation;
+                    it.rotationOffset = like.rotationOffset;
+                    it.positionOffset = like.positionOffset;
+                    it.floorYOffset = like.floorYOffset;
+                    Plugin.Log.LogInfo($"{spec.name}: posed like the {like.itemName} (resting {like.restingRotation}, held {like.rotationOffset} at {like.positionOffset}; its size at rest {size})");
+                }
+                catch (Exception e) { turn = Quaternion.identity; Plugin.Log.LogWarning($"Couldn't pose {spec.name} like the {like.itemName}; it lies as built: {e.Message}"); }
+            }
+            var mesh = v == 10000 ? Stack(spec.size) : Ingot(spec.size);
+            if (turn != Quaternion.identity)
+            {
+                var verts = mesh.vertices; var norms = mesh.normals;
+                for (int i = 0; i < verts.Length; i++) { verts[i] = turn * verts[i]; norms[i] = turn * norms[i]; }
+                mesh.vertices = verts; mesh.normals = norms;
+                mesh.RecalculateBounds(); mesh.RecalculateTangents();
+            }
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            var box = go.GetComponent<BoxCollider>();
+            box.center = mesh.bounds.center; box.size = mesh.bounds.size;
+            var sc = go.GetComponentsInChildren<BoxCollider>(true).FirstOrDefault(c => c.isTrigger);
+            if (sc != null) sc.size = mesh.bounds.size + Vector3.one * 0.1f;
+            it.verticalOffset = (v == 10000 ? spec.size.y * 1.5f : spec.size.y / 2f) + 0.02f;
+        }
+
+        /// <summary>The item's model size along the world axes when it lies at rest (rotation "rest", no turn about up).</summary>
+        static Vector3 RestSize(Item like, Quaternion rest)
+        {
+            var root = like.spawnPrefab.transform;
+            var toRoot = root.worldToLocalMatrix;
+            Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+            foreach (var mf in like.spawnPrefab.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh == null || mf.GetComponent<MeshRenderer>() == null) continue;
+                var b = mf.sharedMesh.bounds;
+                var m = toRoot * mf.transform.localToWorldMatrix;
+                for (int k = 0; k < 8; k++)
+                {
+                    var c = b.center + Vector3.Scale(b.extents, new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1));
+                    var p = rest * m.MultiplyPoint3x4(c);
+                    min = Vector3.Min(min, p); max = Vector3.Max(max, p);
+                }
+            }
+            if (float.IsInfinity(min.x)) throw new InvalidOperationException("it has no mesh");
+            return max - min;
+        }
+
+        /// <summary>The game's own lit material (the Gold bar's, or HDRP/Lit), made a bright silver that still reads in the dark: a light
+        /// base colour, metallic but not a mirror (a full mirror shows black where there's nothing to reflect), and a faint glow.</summary>
         static Material Silver(Item gold)
         {
             Material from = null;
             try { from = gold?.spawnPrefab?.GetComponentsInChildren<MeshRenderer>(true).Select(x => x.sharedMaterial).FirstOrDefault(m => m != null); } catch { }
             var mat = from != null ? new Material(from) : new Material(Shader.Find("HDRP/Lit"));
             mat.name = "SilverBars_Silver";
-            var silver = new Color(0.80f, 0.82f, 0.85f);
-            foreach (var tex in new[] { "_BaseColorMap", "_MainTex" }) if (mat.HasProperty(tex)) mat.SetTexture(tex, null);
+            var silver = new Color(0.90f, 0.92f, 0.95f);
+            foreach (var tex in new[] { "_BaseColorMap", "_MainTex", "_MaskMap", "_EmissiveColorMap" }) if (mat.HasProperty(tex)) mat.SetTexture(tex, null);
             foreach (var col in new[] { "_BaseColor", "_Color" }) if (mat.HasProperty(col)) mat.SetColor(col, silver);
-            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 1f);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.78f);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.7f);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.75f);
+            if (mat.HasProperty("_EmissiveColor"))
+            {
+                mat.SetColor("_EmissiveColor", new Color(0.16f, 0.17f, 0.19f));   // a faint silver glow, seen in the dark
+                if (mat.HasProperty("_EmissiveExposureWeight")) mat.SetFloat("_EmissiveExposureWeight", 0f);
+            }
+            if (mat.HasProperty("_EmissionColor")) { mat.EnableKeyword("_EMISSION"); mat.SetColor("_EmissionColor", new Color(0.16f, 0.17f, 0.19f)); }
             return mat;
         }
 
@@ -278,37 +348,85 @@ namespace SilverBars
             }
         }
 
-        /// <summary>An inventory icon drawn in code: the bar (or the stack) in silver, bigger for bigger values.</summary>
+        static readonly Dictionary<char, string[]> Glyphs = new Dictionary<char, string[]>
+        {
+            ['$'] = new[] { "..#..", ".####", "#.#..", ".###.", "..#.#", "####.", "..#.." },
+            ['0'] = new[] { ".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###." },
+            ['1'] = new[] { "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###." },
+            ['k'] = new[] { "#....", "#....", "#..#.", "#.#..", "##...", "#.#..", "#..#." },
+        };
+
+        /// <summary>The inventory icon, drawn in code (0.1.2): a bright silver ingot (or the stack of six) filling most of the frame,
+        /// with a dark outline, on transparent, and the value on it ($1, $10, $100, $1k, $10k) in dark letters edged in white.</summary>
         static Sprite Icon(int value)
         {
             const int N = 128;
             var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { name = "SilverBarIcon_" + value, filterMode = FilterMode.Bilinear };
             var px = new Color32[N * N];
-            float scale = value == 1 ? 0.45f : value == 10 ? 0.6f : value == 100 ? 0.75f : 0.95f;
+            // (centre x, centre y, bottom width, height) in pixels; y up
             var bars = value == 10000
-                ? new[] { (-0.33f, -0.28f), (0f, -0.28f), (0.33f, -0.28f), (-0.165f, 0f), (0.165f, 0f), (0f, 0.28f) }
-                : new[] { (0f, 0f) };
-            float bw = value == 10000 ? 0.32f : 0.8f * scale, bh = value == 10000 ? 0.26f : 0.32f * scale;
+                ? new[] { (22f, 30f, 44f, 30f), (64f, 30f, 44f, 30f), (106f, 30f, 44f, 30f), (43f, 60f, 44f, 30f), (85f, 60f, 44f, 30f), (64f, 90f, 44f, 30f) }
+                : new[] { (64f, 64f, 122f, 76f) };
+            foreach (var (cx, cy, w, h) in bars)
+                for (int y = (int)(cy - h / 2); y < cy + h / 2; y++)
+                    for (int x = 0; x < N; x++)
+                    {
+                        if (y < 0 || y >= N) continue;
+                        float k = (y + 0.5f - (cy - h / 2)) / h;               // 0 at the bottom, 1 at the top
+                        float half = w / 2f - k * h * 0.32f;                    // narrower at the top
+                        float dx = Mathf.Abs(x + 0.5f - cx);
+                        if (dx > half) continue;
+                        float edgeDist = Mathf.Min(half - dx, Mathf.Min(k * h, (1f - k) * h));
+                        Color32 c;
+                        if (edgeDist < 3f) c = new Color32(52, 56, 66, 255);   // outline
+                        else
+                        {
+                            float lx = (x + 0.5f - cx) / w;
+                            float shine = Mathf.Clamp01(1f - Mathf.Abs((lx + (k - 0.5f) * 0.6f) * 6f));   // a diagonal glint
+                            int g = (int)(180 + 55 * k + 30 * shine);
+                            c = new Color32((byte)Mathf.Min(255, g - 4), (byte)Mathf.Min(255, g), (byte)Mathf.Min(255, g + 6), 255);
+                        }
+                        px[y * N + x] = c;
+                    }
+            // the value
+            string label = value >= 1000 ? "$" + value / 1000 + "k" : "$" + value;
+            int s = label.Length <= 3 ? 5 : 4, tw = label.Length * 6 * s - s, th = 7 * s;
+            int ox = (N - tw) / 2, oy = value == 10000 ? 64 - th / 2 : 64 - th / 2 - 2;
+            var ink = new bool[N, N];
+            for (int ci = 0; ci < label.Length; ci++)
+            {
+                var gl = Glyphs[label[ci]];
+                for (int r = 0; r < 7; r++)
+                    for (int col = 0; col < 5; col++)
+                        if (gl[r][col] == '#')
+                            for (int yy = 0; yy < s; yy++)
+                                for (int xx = 0; xx < s; xx++)
+                                {
+                                    int X = ox + (ci * 6 + col) * s + xx, Y = oy + (6 - r) * s + yy;
+                                    if (X >= 0 && X < N && Y >= 0 && Y < N) ink[X, Y] = true;
+                                }
+            }
+            bool plate = value == 10000;   // over the stack: white letters on a dark plate
+            if (plate)
+                for (int y = oy - 4; y < oy + th + 4; y++)
+                    for (int x = ox - 4; x < ox + tw + 4; x++)
+                        if (x >= 0 && x < N && y >= 0 && y < N) px[y * N + x] = new Color32(30, 34, 42, 240);
             for (int y = 0; y < N; y++)
                 for (int x = 0; x < N; x++)
                 {
-                    float fx = (x + 0.5f) / N * 2f - 1f, fy = (y + 0.5f) / N * 2f - 1f;
-                    Color32 c = new Color32(0, 0, 0, 0);
-                    foreach (var (cx, cy) in bars)
-                    {
-                        float lx = fx - cx, ly = fy - cy;
-                        if (ly < -bh / 2 || ly > bh / 2) continue;
-                        float k = (ly + bh / 2) / bh;                 // 0 at the bottom, 1 at the top
-                        float half = bw / 2 - k * bh * 0.45f;         // narrower at the top
-                        if (Mathf.Abs(lx) > half) continue;
-                        bool edge = Mathf.Abs(lx) > half - 0.035f || ly > bh / 2 - 0.035f || ly < -bh / 2 + 0.035f;
-                        byte g = (byte)(edge ? 95 : 150 + 90 * k);
-                        c = new Color32(g, (byte)Mathf.Min(255, g + 4), (byte)Mathf.Min(255, g + 10), 255);
-                    }
-                    px[y * N + x] = c;
+                    if (ink[x, y]) { px[y * N + x] = plate ? new Color32(250, 251, 255, 255) : new Color32(28, 32, 40, 255); continue; }
+                    if (plate) continue;
+                    bool near = false;
+                    for (int dy = -2; dy <= 2 && !near; dy++)
+                        for (int dx = -2; dx <= 2 && !near; dx++)
+                        {
+                            int X = x + dx, Y = y + dy;
+                            near = X >= 0 && X < N && Y >= 0 && Y < N && ink[X, Y];
+                        }
+                    if (near) px[y * N + x] = new Color32(250, 251, 255, 255);
                 }
             tex.SetPixels32(px);
-            tex.Apply(false, true);
+            tex.Apply(false, false);
             return Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
         }
     }
