@@ -182,8 +182,9 @@ namespace SilverBars
                         var up = Quaternion.Inverse(rest) * Vector3.up;
                         var length = turn * Vector3.right;
                         var axis = Vector3.Cross(up, length);
+                        // 0.1.5: and tipped 25 degrees about its length, so the side's thickness shows (flat on, it read as a thin tile)
                         if (axis.sqrMagnitude > 1e-4f)
-                            it.rotationOffset = (Quaternion.Euler(like.rotationOffset) * Quaternion.AngleAxis(90f, axis.normalized)).eulerAngles;
+                            it.rotationOffset = (Quaternion.Euler(like.rotationOffset) * Quaternion.AngleAxis(90f, axis.normalized) * Quaternion.AngleAxis(25f, length.normalized)).eulerAngles;
                     }
                     else if (v == 1000)
                     {

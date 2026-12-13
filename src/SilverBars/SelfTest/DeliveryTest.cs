@@ -265,6 +265,28 @@ namespace SilverBars
                 }
                 catch (Exception e) { Fact("picture_bars = couldn't lay them out: " + e.Message); }
                 yield return new WaitForSeconds(2.5f);
+                // 0.1.5: how each bar really lies once it has settled: its world rotation, its resting rotation, and its height on
+                // the floor (the renderer's world bounds) against its mesh's own height; lying flat, they're the same
+                foreach (var (v, g) in laid)
+                {
+                    if (g == null) continue;
+                    var r = g.GetComponent<MeshRenderer>(); var mf = g.GetComponent<MeshFilter>();
+                    if (r == null || mf == null || mf.sharedMesh == null) continue;
+                    var local = mf.sharedMesh.bounds.size; var world = r.bounds.size;
+                    Fact($"pose_{v} = rotation {g.transform.eulerAngles}, resting {g.itemProperties.restingRotation}, mesh {local}, on the floor {world}, hit ground {g.hasHitGround}");
+                    Check(Mathf.Abs(world.y - local.y) < 0.15f * local.y + 0.01f, $"lies_flat_{v}", $"height on the floor {world.y:0.000} m, its mesh's height {local.y:0.000} m");
+                }
+                // for the picture only: each bar turned about the up axis so its length runs across the view (seen end on, a flat
+                // bar pointing at the camera looked upright in 0.1.3 and 0.1.4's pictures)
+                foreach (var (v, g) in laid)
+                {
+                    var mf = g != null ? g.GetComponent<MeshFilter>() : null;
+                    if (mf == null || mf.sharedMesh == null) continue;
+                    var ls = mf.sharedMesh.bounds.size;
+                    var len = g.transform.TransformDirection(ls.x >= ls.z ? Vector3.right : Vector3.forward); len.y = 0f;
+                    if (len.sqrMagnitude < 1e-4f) continue;
+                    g.transform.rotation = Quaternion.FromToRotation(len.normalized, right) * g.transform.rotation;
+                }
                 if (laid.Count > 0)
                 {
                     try { Stand(me, center - fwd * 2.4f); } catch (Exception e) { Fact("picture_stand = " + e.Message); }

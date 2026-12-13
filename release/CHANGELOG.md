@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.5
+- Held, the $1, $10 and $100 bars are tipped a little toward you, so their thickness shows (flat on, they looked like thin tiles).
+
 ## 0.1.4
 - Held, the $1, $10 and $100 bars show their long side across your view, like the Gold bar, instead of their end.
 - The $1,000 bar lies flat on the floor on its wide face (it stood on its end). It is held as before.
