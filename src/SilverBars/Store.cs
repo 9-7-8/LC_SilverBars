@@ -140,9 +140,9 @@ namespace SilverBars
             sectioned = true;
             try
             {
-                var api = AccessTools.TypeByName("StoreSectionsMod.Api");
+                var api = TypeFinder.Find("StoreSectionsMod.Api");
                 AccessTools.Method(api, "AddSection", new[] { typeof(string), typeof(string), typeof(int) })?.Invoke(null, new object[] { "SILVER BARS", "SILVER BARS", 620 });
-                var set = AccessTools.Method(AccessTools.TypeByName("StoreSectionsMod.Api"), "SetSection", new[] { typeof(string), typeof(string) });
+                var set = AccessTools.Method(TypeFinder.Find("StoreSectionsMod.Api"), "SetSection", new[] { typeof(string), typeof(string) });
                 if (set == null) { Plugin.Log.LogInfo("Store Sections has no Api.SetSection (0.1.1 or later has it): the bars are in its OTHER section"); return; }
                 foreach (var v in Bars.Values) set.Invoke(null, new object[] { Bars.Items[v].itemName, "SILVER BARS" });
             }

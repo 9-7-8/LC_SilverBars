@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.6
+- Loads faster in big packs. Looking up other mods' types no longer searches every type of every loaded mod each time.
+
 ## 0.1.5
 - Held, the $1, $10 and $100 bars are tipped a little toward you, so their thickness shows (flat on, they looked like thin tiles).
 

@@ -17,10 +17,10 @@ namespace SilverBars
             if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(Guid)) return;
             try
             {
-                var lib = AccessTools.TypeByName("Dawn.DawnLib");
-                var infoT = AccessTools.TypeByName("Dawn.DawnItemInfo");
-                var builderT = AccessTools.TypeByName("Dawn.ItemInfoBuilder");
-                var keyOpen = AccessTools.TypeByName("Dawn.NamespacedKey`1");
+                var lib = TypeFinder.Find("Dawn.DawnLib");
+                var infoT = TypeFinder.Find("Dawn.DawnItemInfo");
+                var builderT = TypeFinder.Find("Dawn.ItemInfoBuilder");
+                var keyOpen = TypeFinder.Find("Dawn.NamespacedKey`1");
                 if (lib == null || infoT == null || builderT == null || keyOpen == null) { Plugin.Log.LogWarning("DawnLib is here but not as expected: its save may skip the bars"); return; }
                 var keyT = keyOpen.MakeGenericType(infoT);
                 var from = keyT.GetMethod("From", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string), typeof(string) }, null);
