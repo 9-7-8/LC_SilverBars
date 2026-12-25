@@ -19,6 +19,14 @@ namespace SilverBars
         internal static readonly Dictionary<int, Item> Items = new Dictionary<int, Item>();
         static readonly Dictionary<int, GameObject> prefabs = new Dictionary<int, GameObject>();
         static bool networked, dressed;
+        const uint FirstPrefabId = 0x53564230u;    // "SVB0": the five network prefabs' ids count up from here
+        internal const string CompanyScene = "CompanyBuilding";
+        const int StackValue = 10000;              // the one value that is a stack of six bars, not one bar
+        const float PoundsPerWeightUnit = 105f;    // the game shows (weight - 1) x 105 as pounds
+        const float RestClearance = 0.02f;         // metres a resting bar is held above the floor, so it doesn't sink in
+        const float ScanMargin = 0.1f;             // metres the scan node's box is bigger than the bar
+        const float OneHandedTip = 25f;            // degrees a held one-handed bar is tipped about its length, so its thickness shows
+        static readonly Color FaintGlow = new Color(0.025f, 0.026f, 0.028f);   // seen only in the dark
 
         // length (x), height (y), width (z) in metres; and the hand-feel: pounds as the game shows them, two-handed
         static (Vector3 size, float pounds, bool two, string name) Spec(int v)
@@ -49,12 +57,12 @@ namespace SilverBars
                 var go = new GameObject("SilverBar_" + v);
                 go.transform.SetParent(holder.transform, false);
                 var no = go.AddComponent<NetworkObject>();
-                no.GlobalObjectIdHash = 0x53564230u + (uint)i;   // fixed: the same on every player's game
+                no.GlobalObjectIdHash = FirstPrefabId + (uint)i;   // fixed: the same on every player's game
                 no.AutoObjectParentSync = false;                  // the game parents items itself on every machine
                 if (props >= 0) go.layer = props;
                 go.tag = "PhysicsProp";
 
-                var mesh = v == 10000 ? Stack(spec.size) : Ingot(spec.size);
+                var mesh = v == StackValue ? StackMesh(spec.size) : Ingot(spec.size);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var r = go.AddComponent<MeshRenderer>();
                 var box = go.AddComponent<BoxCollider>();
@@ -63,7 +71,7 @@ namespace SilverBars
                 var scan = new GameObject("ScanNode");
                 scan.transform.SetParent(go.transform, false);
                 if (scanLayer >= 0) scan.layer = scanLayer;
-                var sc = scan.AddComponent<BoxCollider>(); sc.isTrigger = true; sc.size = mesh.bounds.size + Vector3.one * 0.1f;
+                var sc = scan.AddComponent<BoxCollider>(); sc.isTrigger = true; sc.size = mesh.bounds.size + Vector3.one * ScanMargin;
                 var node = scan.AddComponent<ScanNodeProperties>();
                 node.headerText = spec.name; node.subText = $"Value: ${v}"; node.scrapValue = v;
                 node.nodeType = 2; node.minRange = 1; node.maxRange = 13; node.requiresLineOfSight = true;
@@ -80,7 +88,7 @@ namespace SilverBars
                 it.minValue = it.maxValue = Mathf.CeilToInt(v * 2.5f);
                 it.creditsWorth = v;
                 it.highestSalePercentage = 0;   // never on sale
-                it.weight = 1f + spec.pounds / 105f;
+                it.weight = 1f + spec.pounds / PoundsPerWeightUnit;
                 it.twoHanded = it.twoHandedAnimation = spec.two;
                 it.grabAnim = spec.two ? "HoldLung" : "";
                 it.isConductiveMetal = true;
@@ -88,7 +96,7 @@ namespace SilverBars
                 it.canBeGrabbedBeforeGameStart = true;
                 it.saveItemVariable = false;
                 it.requiresBattery = false;
-                it.verticalOffset = mesh.bounds.extents.y + 0.02f;
+                it.verticalOffset = mesh.bounds.extents.y + RestClearance;
                 it.restingRotation = Vector3.zero;
                 it.rotationOffset = Vector3.zero;
                 it.positionOffset = spec.two ? new Vector3(0f, 0.1f, 0.3f) : new Vector3(0f, 0.05f, 0.1f);
@@ -107,6 +115,7 @@ namespace SilverBars
             }
         }
 
+        /// <summary>Patched because the network manager exists from here on, and prefabs have to be known to it before any lobby starts.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(GameNetworkManager), "Start")]
         static void AddPrefabs()
         {
@@ -116,8 +125,8 @@ namespace SilverBars
             networked = true;
         }
 
-        /// <summary>The game's item list (for its save), the look and sounds taken from the game's own Gold bar, and the moons' loot if
-        /// the pack asked for it.</summary>
+        /// <summary>Patched because the game's item list is first there in StartOfRound.Awake: the bars go into it (for its save), take
+        /// their look and sounds from the game's own Gold bar, and join the moons' loot if the pack asked for it.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(StartOfRound), "Awake")]
         static void AddItems(StartOfRound __instance)
         {
@@ -151,7 +160,7 @@ namespace SilverBars
             foreach (var go in prefabs.Values) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
-        /// <summary>0.1.2: the bar is posed and held the way the game's own item "like" is (the Gold bar; for two-handed bars the Cash
+        /// <summary>The bar is posed and held the way the game's own item "like" is (the Gold bar; for two-handed bars the Cash
         /// register, V-type engine or Large axle): its resting rotation, hold rotation and hold offset are copied, and the bar's mesh is
         /// turned so that, in that item's resting pose, the bar lies flat on its wide face with its length along that item's longest
         /// side. So it lies flat on the floor and sits in the hands as the game's item does. Without "like", it lies as built (flat).</summary>
@@ -166,7 +175,7 @@ namespace SilverBars
                     var rest = Quaternion.Euler(like.restingRotation.x, 0f, like.restingRotation.z);
                     var size = RestSize(like, rest);
                     bool longZ = size.z > size.x;
-                    // 0.1.3: a one-handed bar takes the Gold bar's other flat side as its length: matched to its longest side, it sat in
+                    // a one-handed bar takes the Gold bar's other flat side as its length: matched to its longest side, it would sit in
                     // the hand upright like a stick; this way it lies across the hand. On the floor it still lies flat (only turned).
                     if (!it.twoHanded) longZ = !longZ;
                     turn = Quaternion.Inverse(rest) * (longZ ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity);
@@ -176,21 +185,21 @@ namespace SilverBars
                     it.floorYOffset = like.floorYOffset;
                     if (!it.twoHanded)
                     {
-                        // 0.1.4: held, a one-handed bar showed its end face on (its length pointing away). Its held pose is turned a
-                        // quarter about the hand's up axis (the bar's third axis: neither its length nor the floor's up), so its length
-                        // runs across the view like the Gold bar's. Only the hold changes; on the floor it lies as before.
+                        // held as the Gold bar is, a one-handed bar would show its end face (its length pointing away). Its held pose
+                        // is turned a quarter about the hand's up axis (the bar's third axis: neither its length nor the floor's up), so
+                        // its length runs across the view like the Gold bar's. Only the hold changes, not how it lies on the floor.
                         var up = Quaternion.Inverse(rest) * Vector3.up;
                         var length = turn * Vector3.right;
                         var axis = Vector3.Cross(up, length);
-                        // 0.1.5: and tipped 25 degrees about its length, so the side's thickness shows (flat on, it read as a thin tile)
+                        // and tipped about its length, so the side's thickness shows (flat on, it reads as a thin tile)
                         if (axis.sqrMagnitude > 1e-4f)
-                            it.rotationOffset = (Quaternion.Euler(like.rotationOffset) * Quaternion.AngleAxis(90f, axis.normalized) * Quaternion.AngleAxis(25f, length.normalized)).eulerAngles;
+                            it.rotationOffset = (Quaternion.Euler(like.rotationOffset) * Quaternion.AngleAxis(90f, axis.normalized) * Quaternion.AngleAxis(OneHandedTip, length.normalized)).eulerAngles;
                     }
                     else if (v == 1000)
                     {
-                        // 0.1.4: the Cash register's resting rotation stood the $1,000 bar on its end. It keeps the register's hold but
+                        // the Cash register's resting rotation would stand the $1,000 bar on its end. It keeps the register's hold but
                         // gets its own rest: the mesh as built (flat on its wide face, long side down) with no resting rotation, and the
-                        // hold rotation takes up the turn the mesh no longer has, so in the hands it looks exactly as before.
+                        // hold rotation takes up the turn the mesh no longer has, so in the hands it looks the same.
                         it.rotationOffset = (Quaternion.Euler(like.rotationOffset) * turn).eulerAngles;
                         it.restingRotation = Vector3.zero;
                         turn = Quaternion.identity;
@@ -199,7 +208,7 @@ namespace SilverBars
                 }
                 catch (Exception e) { turn = Quaternion.identity; Plugin.Log.LogWarning($"Couldn't pose {spec.name} like the {like.itemName}; it lies as built: {e.Message}"); }
             }
-            var mesh = v == 10000 ? Stack(spec.size) : Ingot(spec.size);
+            var mesh = v == StackValue ? StackMesh(spec.size) : Ingot(spec.size);
             if (turn != Quaternion.identity)
             {
                 var verts = mesh.vertices; var norms = mesh.normals;
@@ -211,8 +220,8 @@ namespace SilverBars
             var box = go.GetComponent<BoxCollider>();
             box.center = mesh.bounds.center; box.size = mesh.bounds.size;
             var sc = go.GetComponentsInChildren<BoxCollider>(true).FirstOrDefault(c => c.isTrigger);
-            if (sc != null) sc.size = mesh.bounds.size + Vector3.one * 0.1f;
-            it.verticalOffset = (v == 10000 ? spec.size.y * 1.5f : spec.size.y / 2f) + 0.02f;
+            if (sc != null) sc.size = mesh.bounds.size + Vector3.one * ScanMargin;
+            it.verticalOffset = (v == StackValue ? spec.size.y * 1.5f : spec.size.y / 2f) + RestClearance;
         }
 
         /// <summary>The item's model size along the world axes when it lies at rest (rotation "rest", no turn about up).</summary>
@@ -242,20 +251,21 @@ namespace SilverBars
         static Material Silver(Item gold)
         {
             Material from = null;
-            try { from = gold?.spawnPrefab?.GetComponentsInChildren<MeshRenderer>(true).Select(x => x.sharedMaterial).FirstOrDefault(m => m != null); } catch { }
+            try { from = gold?.spawnPrefab?.GetComponentsInChildren<MeshRenderer>(true).Select(x => x.sharedMaterial).FirstOrDefault(m => m != null); }
+            catch (Exception) { /* a Gold bar another mod has changed beyond reading: the plain lit material below is used instead */ }
             var mat = from != null ? new Material(from) : new Material(Shader.Find("HDRP/Lit"));
             mat.name = "SilverBars_Silver";
-            var silver = new Color(0.74f, 0.76f, 0.79f);   // 0.1.3: a grey silver (0.90 read as white under a lamp)
+            var silver = new Color(0.74f, 0.76f, 0.79f);   // a grey silver (0.90 reads as white under a lamp)
             foreach (var tex in new[] { "_BaseColorMap", "_MainTex", "_MaskMap", "_EmissiveColorMap" }) if (mat.HasProperty(tex)) mat.SetTexture(tex, null);
             foreach (var col in new[] { "_BaseColor", "_Color" }) if (mat.HasProperty(col)) mat.SetColor(col, silver);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.6f);      // brushed metal, without needing a reflection probe
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.55f);
             if (mat.HasProperty("_EmissiveColor"))
             {
-                mat.SetColor("_EmissiveColor", new Color(0.025f, 0.026f, 0.028f));   // a very faint glow: seen only in the dark
+                mat.SetColor("_EmissiveColor", FaintGlow);
                 if (mat.HasProperty("_EmissiveExposureWeight")) mat.SetFloat("_EmissiveExposureWeight", 0f);
             }
-            if (mat.HasProperty("_EmissionColor")) { mat.EnableKeyword("_EMISSION"); mat.SetColor("_EmissionColor", new Color(0.025f, 0.026f, 0.028f)); }
+            if (mat.HasProperty("_EmissionColor")) { mat.EnableKeyword("_EMISSION"); mat.SetColor("_EmissionColor", FaintGlow); }
             return mat;
         }
 
@@ -265,7 +275,7 @@ namespace SilverBars
             int added = 0;
             foreach (var level in sor.levels ?? new SelectableLevel[0])
             {
-                if (level?.spawnableScrap == null || level.sceneName == "CompanyBuilding") continue;
+                if (level?.spawnableScrap == null || level.sceneName == CompanyScene) continue;
                 foreach (var v in want)
                     if (!level.spawnableScrap.Any(s => s?.spawnableItem == Items[v]))
                     {
@@ -277,6 +287,7 @@ namespace SilverBars
         }
 
         // ---------------- the value ----------------
+        /// <summary>Patched because this is where the game and other mods give scrap its value: a bar takes its own back at once.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(GrabbableObject), nameof(GrabbableObject.SetScrapValue))]
         static void AfterSetValue(GrabbableObject __instance) { if (__instance is SilverBar b) b.Keep(); }
 
@@ -322,7 +333,7 @@ namespace SilverBars
         }
 
         /// <summary>Six bars: three, two on them, one on top.</summary>
-        static Mesh Stack(Vector3 bar)
+        static Mesh StackMesh(Vector3 bar)
         {
             var b = new MeshBuild();
             float h = bar.y, w = bar.z;
@@ -381,7 +392,7 @@ namespace SilverBars
             ['k'] = new[] { "#....", "#....", "#..#.", "#.#..", "##...", "#.#..", "#..#." },
         };
 
-        /// <summary>The inventory icon, drawn in code (0.1.2): a bright silver ingot (or the stack of six) filling most of the frame,
+        /// <summary>The inventory icon, drawn in code: a bright silver ingot (or the stack of six) filling most of the frame,
         /// with a dark outline, on transparent, and the value on it ($1, $10, $100, $1k, $10k) in dark letters edged in white.</summary>
         static Sprite Icon(int value)
         {
@@ -389,7 +400,7 @@ namespace SilverBars
             var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { name = "SilverBarIcon_" + value, filterMode = FilterMode.Bilinear };
             var px = new Color32[N * N];
             // (centre x, centre y, bottom width, height) in pixels; y up
-            var bars = value == 10000
+            var bars = value == StackValue
                 ? new[] { (22f, 30f, 44f, 30f), (64f, 30f, 44f, 30f), (106f, 30f, 44f, 30f), (43f, 60f, 44f, 30f), (85f, 60f, 44f, 30f), (64f, 90f, 44f, 30f) }
                 : new[] { (64f, 64f, 122f, 76f) };
             foreach (var (cx, cy, w, h) in bars)
@@ -416,7 +427,7 @@ namespace SilverBars
             // the value
             string label = value >= 1000 ? "$" + value / 1000 + "k" : "$" + value;
             int s = label.Length <= 3 ? 5 : 4, tw = label.Length * 6 * s - s, th = 7 * s;
-            int ox = (N - tw) / 2, oy = value == 10000 ? 64 - th / 2 : 64 - th / 2 - 2;
+            int ox = (N - tw) / 2, oy = value == StackValue ? 64 - th / 2 : 64 - th / 2 - 2;
             var ink = new bool[N, N];
             for (int ci = 0; ci < label.Length; ci++)
             {
@@ -431,7 +442,7 @@ namespace SilverBars
                                     if (X >= 0 && X < N && Y >= 0 && Y < N) ink[X, Y] = true;
                                 }
             }
-            bool plate = value == 10000;   // over the stack: white letters on a dark plate
+            bool plate = value == StackValue;   // over the stack: white letters on a dark plate
             if (plate)
                 for (int y = oy - 4; y < oy + th + 4; y++)
                     for (int x = ox - 4; x < ox + tw + 4; x++)
@@ -462,10 +473,13 @@ namespace SilverBars
     {
         /// <summary>What this bar is worth: 1, 10, 100, 1000 or 10000.</summary>
         public int Denomination;
+        const int MostTold = 5;   // how many times a changed value is logged, over all bars
         static int told;
         ScanNodeProperties scan;
 
+        /// <summary>The game's start for an item, then the bar's value.</summary>
         public override void Start() { base.Start(); Keep(); }
+        /// <summary>The game's update for an item, then the bar's value: no network message is needed to keep it.</summary>
         public override void Update() { base.Update(); Keep(); }
 
         internal void Keep()
@@ -473,7 +487,7 @@ namespace SilverBars
             if (Denomination <= 0) return;
             if (scrapValue != Denomination)
             {
-                if (scrapValue != 0 && told++ < 5) Plugin.Log.LogInfo($"{itemProperties?.itemName} was given ${scrapValue} by something; a bar is always worth ${Denomination}");
+                if (scrapValue != 0 && told++ < MostTold) Plugin.Log.LogInfo($"{itemProperties?.itemName} was given ${scrapValue} by something; a bar is always worth ${Denomination}");
                 scrapValue = Denomination;
             }
             if (scan == null) scan = GetComponentInChildren<ScanNodeProperties>();

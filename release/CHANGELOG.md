@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.7
+- Code clean-up; no change in behaviour.
+
 ## 0.1.6
 - Loads faster in big packs. Looking up other mods' types no longer searches every type of every loaded mod each time.
 

@@ -18,7 +18,11 @@ namespace SilverBars
     public class Plugin : BaseUnityPlugin
     {
         /// <summary>The plugin's GUID, for [BepInDependency].</summary>
-        public const string Guid = "nine78.silverbars", Name = "Silver Bars", Version = "0.1.6";
+        public const string Guid = "nine78.silverbars";
+        /// <summary>The plugin's name as BepInEx shows it.</summary>
+        public const string Name = "Silver Bars";
+        /// <summary>The plugin's version.</summary>
+        public const string Version = "0.1.7";
         internal const string Description = "Silver bars worth $1 to $10,000 that keep their value: other mods can pay out in bars, and the store sells them at face value.";
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> Enabled, StoreOn, MoonLoot;
@@ -54,6 +58,7 @@ namespace SilverBars
 #if DEBUG
             DeliveryTest.Start(holder);
 #endif
+            // the three settings that are read each time they're used; the others need a restart
             LethalConfigSupport.TryRegister(Config, Description, Logger, new[] { "General/Enabled", "Delivery/PiecesPerDrop", "Store/PriceMultiplier" });
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
             Log.LogInfo($"{Name} {Version} loaded");

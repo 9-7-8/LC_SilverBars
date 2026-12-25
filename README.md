@@ -8,7 +8,7 @@ worth exactly their value, whatever other mods do to scrap values. Amounts are p
 This page is for developers and modders; players want the [store page](release/README.md).
 
 - **Changelog:** [release/CHANGELOG.md](release/CHANGELOG.md). **Licence:** GPL-3.0, [LICENSE](LICENSE).
-- Plugin GUID `nine78.silverbars`, version 0.1.3. Hard dependency: BepInEx 5. Soft: LethalConfig, Store Sections 0.2.0 (the bars'
+- Plugin GUID `nine78.silverbars`, version 0.1.7. Hard dependency: BepInEx 5. Soft: LethalConfig, Store Sections 0.2.0 (the bars'
   own store section), DawnLib (its save keeps the bars).
 - **Every player needs it** (the bars are network objects, and the store list must match).
 - **Status: pre-release.** Built and checked in code; not run in the game yet.
@@ -119,6 +119,29 @@ words (`one`, `ten`, `hundred`, `thousand`, `ten thousand`). So `buy silver bar 
 | `Moons/AddToMoonLoot` | false | Bars as scrap on moons |
 | `Moons/Bars` | 1, 10, 100 | Which, when on |
 | `Moons/Rarity` | 3 | Their weight in each moon's scrap list |
+
+## Patched game methods
+
+All Harmony patches, by file. Nothing else in the game is changed.
+
+| Method | Patch | Why |
+|---|---|---|
+| `GameNetworkManager.Start` | postfix (`Bars.AddPrefabs`) | The five network prefabs are added once the network manager exists |
+| `StartOfRound.Awake` | postfix (`Bars.AddItems`) | The bars join `allItemsList` (the save), take the Gold bar's look and sounds, and the moons' loot if asked |
+| `GrabbableObject.SetScrapValue` | postfix (`Bars.AfterSetValue`) | A bar takes its own value back at once |
+| `StartOfRound.Start` | postfix (`Delivery.Started`) | Host reads what the save owes; guests listen for the host's tips |
+| `StartOfRound.OnDestroy` | prefix (`Delivery.Stopped`) | The lobby is over: what's owed in memory is cleared |
+| `GameNetworkManager.SaveGame` | postfix (`Delivery.Save`) | What's owed is written with the game's own save (host, in orbit) |
+| `StartOfRound.ResetShip` | postfix (`Delivery.Fired`) | Fired: what's owed is lost |
+| `ItemDropship.Update` | postfix (`Delivery.Timer`) | Runs the dropship's timer at the Company when only bars are owed |
+| `ItemDropship.LandShipOnServer` | postfix (`Delivery.Landing`) | Everything owed goes aboard |
+| `ItemDropship.OpenShipDoorsOnServer` | prefix and postfix (`Delivery.Opening`, `Delivery.Opened`) | The bars come out when the doors really open |
+| `ItemDropship.ShipLeave` | postfix (`Delivery.Left`) | An unopened dropship's bars are owed again |
+| `Terminal.Awake` | prefix, low priority (`Store.Add`) | The bars, their keywords and pages go into the store |
+| `Terminal.SetItemSales` | postfix, last (`Store.NoSales`) | Bars are never on sale |
+| `Terminal.RemovePunctuation` | postfix (`Store.Words`) | What's typed ("silver bar 1,000") becomes the bar's keyword |
+
+`SilverBar` (a `PhysicsProp`) overrides `Start` and `Update` to keep its value.
 
 ## Files
 

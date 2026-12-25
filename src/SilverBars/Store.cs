@@ -22,10 +22,14 @@ namespace SilverBars
         { [1] = "silverone", [10] = "silverten", [100] = "silverhundred", [1000] = "silverthousand", [10000] = "silvertenthousand" };
         static readonly Dictionary<int, (TerminalKeyword key, TerminalNode buy, TerminalNode confirm, TerminalNode info)> made = new Dictionary<int, (TerminalKeyword, TerminalNode, TerminalNode, TerminalNode)>();
         static bool sectioned;
+        const string SectionName = "SILVER BARS";
+        const int SectionOrder = 620;   // Store Sections sorts by this: after its FUN section
+        const int FullPrice = 100;      // a sale percentage of 100 is "not on sale"
 
         static int Price(int v) => Mathf.Max(v, Mathf.RoundToInt(v * Mathf.Max(1f, Plugin.PriceMultiplier.Value)));
 
-        /// <summary>Before the game reads its store list (as LethalLib does): the bars at the end of the list, their keywords and nodes.</summary>
+        /// <summary>Patched as a prefix because Terminal.Awake reads the store list (LethalLib adds its items the same way): the bars go
+        /// at the end of the list, with their keywords and nodes.</summary>
         [HarmonyPrefix, HarmonyPatch(typeof(Terminal), "Awake"), HarmonyPriority(Priority.Low)]
         static void Add(Terminal __instance)
         {
@@ -92,13 +96,13 @@ namespace SilverBars
 
         static string Short(int v) => v >= 1000 ? v / 1000 + "K" : v.ToString();
 
-        /// <summary>Sales never apply to bars (whoever set the sales).</summary>
+        /// <summary>Patched last, after the game and any mod has set the sales: they never apply to bars.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(Terminal), nameof(Terminal.SetItemSales)), HarmonyPriority(Priority.Last)]
         static void NoSales(Terminal __instance)
         {
             var sales = __instance.itemSalesPercentages; var list = __instance.buyableItemsList;
             if (sales == null || list == null) return;
-            for (int i = 0; i < list.Length && i < sales.Length; i++) if (list[i] is Item it && it.spawnPrefab != null && it.spawnPrefab.GetComponent<SilverBar>() != null) sales[i] = 100;
+            for (int i = 0; i < list.Length && i < sales.Length; i++) if (list[i] is Item it && it.spawnPrefab != null && it.spawnPrefab.GetComponent<SilverBar>() != null) sales[i] = FullPrice;
         }
 
         // "silver 1000", "silver bar 1000", "silver bars $10000", "silver 1,000", "silver 1k", "silver10k", "silver bar ten thousand"
@@ -125,7 +129,8 @@ namespace SilverBars
             });
         }
 
-        /// <summary>The game's ParsePlayerSentence reads the typed text through RemovePunctuation first; the bar names become their keywords there.</summary>
+        /// <summary>Patched because the game's ParsePlayerSentence reads the typed text through RemovePunctuation first: the bar names
+        /// become their keywords there, before the game looks for a keyword.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(Terminal), "RemovePunctuation")]
         static void Words(ref string __result)
         {
@@ -141,10 +146,10 @@ namespace SilverBars
             try
             {
                 var api = TypeFinder.Find("StoreSectionsMod.Api");
-                AccessTools.Method(api, "AddSection", new[] { typeof(string), typeof(string), typeof(int) })?.Invoke(null, new object[] { "SILVER BARS", "SILVER BARS", 620 });
-                var set = AccessTools.Method(TypeFinder.Find("StoreSectionsMod.Api"), "SetSection", new[] { typeof(string), typeof(string) });
+                AccessTools.Method(api, "AddSection", new[] { typeof(string), typeof(string), typeof(int) })?.Invoke(null, new object[] { SectionName, SectionName, SectionOrder });
+                var set = AccessTools.Method(api, "SetSection", new[] { typeof(string), typeof(string) });
                 if (set == null) { Plugin.Log.LogInfo("Store Sections has no Api.SetSection (0.1.1 or later has it): the bars are in its OTHER section"); return; }
-                foreach (var v in Bars.Values) set.Invoke(null, new object[] { Bars.Items[v].itemName, "SILVER BARS" });
+                foreach (var v in Bars.Values) set.Invoke(null, new object[] { Bars.Items[v].itemName, SectionName });
             }
             catch (Exception e) { Plugin.Log.LogWarning("Couldn't give the bars their Store Sections section: " + e.Message); }
         }

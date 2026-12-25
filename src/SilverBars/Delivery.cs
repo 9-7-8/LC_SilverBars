@@ -11,7 +11,7 @@ namespace SilverBars
 {
     /// <summary>Host: amounts owed by other mods (Api.DeliverAtCompany) wait for the next landing at the Company, then come down on the
     /// store's dropship as bars (the owner, 2026-12-13: "a public method to get bars delivered to the company, so other mods don't have to
-    /// handle that either"; this was Extermination Crew's full-clear delivery, 0.4.18-0.4.22).
+    /// handle that either").
     /// - Everything owed comes together, split into bars largest first. At most Delivery/PiecesPerDrop bars a drop: the dropship comes again
     ///   for the rest (the game's own 40 s timer) while the crew is at the Company; what hasn't come when the ship leaves waits for the next visit.
     /// - The bars come out a few a frame, so a big delivery doesn't freeze the game.
@@ -26,7 +26,7 @@ namespace SilverBars
         internal static readonly List<Owed> Queue = new List<Owed>();
         static readonly List<Owed> aboard = new List<Owed>();
         const string SaveKey = "SilverBars_Owed";
-        const char F = '\u001f', R = '\u001e';
+        const char F = '\u001f', R = '\u001e';   // the saved text's separators: F between a record's fields, R between records
         static string loadedFor;
 
         internal const string TipMsg = "SilverBars.Tip";
@@ -42,7 +42,7 @@ namespace SilverBars
         static string doneHeader;
 
         static bool IsServer => NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer;
-        internal static bool AtCompany => StartOfRound.Instance?.currentLevel != null && StartOfRound.Instance.currentLevel.sceneName == "CompanyBuilding";
+        internal static bool AtCompany => StartOfRound.Instance?.currentLevel != null && StartOfRound.Instance.currentLevel.sceneName == Bars.CompanyScene;
 
         static string Clean(string s) => (s ?? "").Replace(F, ' ').Replace(R, ' ');
 
@@ -79,12 +79,15 @@ namespace SilverBars
             if (Queue.Count > 0) Plugin.Log.LogInfo($"${Total} in silver bars waits at the Company");
         }
 
+        /// <summary>Patched because a lobby begins here: the host reads what the save owes, a guest listens for the host's tips.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(StartOfRound), "Start")]
         static void Started() { loadedFor = null; if (IsServer) EnsureLoaded(); Net.Hook(); }
 
+        /// <summary>Patched because a lobby ends here: nothing owed in it may show up in the next one.</summary>
         [HarmonyPrefix, HarmonyPatch(typeof(StartOfRound), "OnDestroy")]
         static void Stopped() { Net.Unhook(); loadedFor = null; Queue.Clear(); aboard.Clear(); MoreDrops = false; Delivering = false; }
 
+        /// <summary>Patched so what's owed is written with the game's own save, in orbit (the only time the game saves the ship).</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(GameNetworkManager), nameof(GameNetworkManager.SaveGame))]
         static void Save(GameNetworkManager __instance)
         {
@@ -100,13 +103,15 @@ namespace SilverBars
             catch (Exception e) { Plugin.Log.LogWarning("Couldn't save the owed silver bars: " + e.Message); }
         }
 
-        /// <summary>Fired: what's owed goes with everything else.</summary>
+        /// <summary>Patched because ResetShip is the game's "fired": what's owed goes with everything else.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(StartOfRound), nameof(StartOfRound.ResetShip))]
         static void Fired() { if (IsServer) { Queue.Clear(); aboard.Clear(); MoreDrops = false; } }
 
         // ---------------- the dropship ----------------
-        /// <summary>The game only sends the dropship for its own orders. With only bars owed at the Company, run the same timer
-        /// (20 s for the first order, otherwise 40 s).</summary>
+        const float DropshipWait = 40f, FirstOrderHeadStart = 20f;
+
+        /// <summary>Patched because the game only sends the dropship for its own orders. With only bars owed at the Company, this runs
+        /// the same timer (the game's numbers: 20 s for the first order, otherwise 40 s).</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(ItemDropship), "Update")]
         static void Timer(ItemDropship __instance)
         {
@@ -115,10 +120,11 @@ namespace SilverBars
             if (term == null || sor == null || !sor.shipHasLanded || sor.shipIsLeaving) return;
             if (term.orderedItemsFromTerminal.Count > 0 || term.orderedVehicleFromTerminal != -1) return;   // it's coming anyway
             __instance.shipTimer += Time.deltaTime;
-            if (__instance.playersFirstOrder) { __instance.playersFirstOrder = false; __instance.shipTimer = 20f; }
-            if (__instance.shipTimer > 40f) __instance.LandShipOnServer();
+            if (__instance.playersFirstOrder) { __instance.playersFirstOrder = false; __instance.shipTimer = FirstOrderHeadStart; }
+            if (__instance.shipTimer > DropshipWait) __instance.LandShipOnServer();
         }
 
+        /// <summary>Patched because the dropship sets off here: everything owed goes aboard, whoever called it.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(ItemDropship), nameof(ItemDropship.LandShipOnServer))]
         static void Landing()
         {
@@ -127,9 +133,11 @@ namespace SilverBars
             Plugin.Log.LogInfo($"${Aboard} in silver bars is on the dropship");
         }
 
+        /// <summary>Patched to know, before the game changes it, whether this call really opens the doors (landed and still shut).</summary>
         [HarmonyPrefix, HarmonyPatch(typeof(ItemDropship), nameof(ItemDropship.OpenShipDoorsOnServer))]
         static void Opening(ItemDropship __instance, out bool __state) => __state = __instance.shipLanded && !__instance.shipDoorsOpened;
 
+        /// <summary>Patched because the game puts its own orders out when the doors open: the bars aboard come out with them.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(ItemDropship), nameof(ItemDropship.OpenShipDoorsOnServer))]
         static void Opened(ItemDropship __instance, bool __state)
         {
@@ -155,13 +163,15 @@ namespace SilverBars
             if (doneHeader == null) doneHeader = onBoard.Select(o => o.Header).FirstOrDefault(h => !string.IsNullOrEmpty(h)) ?? DefaultHeader;
             if (MoreDrops) Plugin.Log.LogInfo($"Silver bars: {now.Count} in this drop, {pieces.Count - now.Count} more (${total - worth}) in the next drops ({cap} a drop, Delivery/PiecesPerDrop)");
             LastDrop.Clear(); Delivering = true;
-            Ticker.Run(Deliver(now, __instance.itemSpawnPositions, __instance.playersManager.propsContainer, tips, !MoreDrops, first));
+            Ticker.Run(Deliver(now, __instance.itemSpawnPositions, __instance.playersManager.propsContainer, tips, !MoreDrops));
         }
 
         /// <summary>Bars spawned in one frame at most, and the time a frame may spend on them (the first always goes).</summary>
         const int PerFrame = 5; const float FrameBudget = 0.008f;
+        const float TipSeconds = 5f;                  // one tip stays up this long before the next is shown
+        const float SpreadStep = 0.15f, MostSpread = 0.6f;   // metres: each time round the dropship's item spots, the bars land a step further out
 
-        static IEnumerator Deliver(List<int> plan, Transform[] spots, Transform parent, List<Owed> tips, bool last, bool first)
+        static IEnumerator Deliver(List<int> plan, Transform[] spots, Transform parent, List<Owed> tips, bool last)
         {
             int put = 0, failed = 0, worth = 0;
             while (put < plan.Count)
@@ -175,7 +185,7 @@ namespace SilverBars
                     {
                         // around the dropship's own item spots, a little apart so they can be picked up
                         var spot = spots[put % spots.Length].position;
-                        float spread = Mathf.Min(0.6f, 0.15f * (put / spots.Length));
+                        float spread = Mathf.Min(MostSpread, SpreadStep * (put / spots.Length));
                         var at = spot + new Vector3(UnityEngine.Random.Range(-spread, spread), 0f, UnityEngine.Random.Range(-spread, spread));
                         g = Bars.Spawn(v, at, parent, false);
                     }
@@ -189,7 +199,7 @@ namespace SilverBars
             Plugin.Log.LogInfo($"The dropship brought {LastDrop.Count} silver bars worth ${worth}: {string.Join(", ", Bars.Split(worth).Select(p => $"{p.count} x ${p.denomination}"))} (drop {dropsDone}{(last && failed == 0 ? ", the last" : "")})");
             if (failed > 0) { Queue.Insert(0, new Owed { Value = failed, Reason = "", Header = doneHeader, Shown = true }); MoreDrops = true; Plugin.Log.LogInfo($"${failed} in bars couldn't be made; it comes with the next drop"); }
             Delivering = false;
-            foreach (var o in tips) { Tip(string.IsNullOrEmpty(o.Header) ? DefaultHeader : o.Header, o.Message); yield return new WaitForSeconds(5f); }
+            foreach (var o in tips) { Tip(string.IsNullOrEmpty(o.Header) ? DefaultHeader : o.Header, o.Message); yield return new WaitForSeconds(TipSeconds); }
             Api.RaiseDelivered(worth);
             if (last && !MoreDrops)
             {
@@ -202,6 +212,7 @@ namespace SilverBars
         /// <summary>"Delivered: 3 bars worth $3000." / "..., in 4 drops."</summary>
         internal static string DoneText(int pieces, int worth, int drops) => $"Delivered: {pieces} bar{(pieces == 1 ? "" : "s")} worth ${worth}{(drops > 1 ? $", in {drops} drops" : "")}.";
 
+        /// <summary>Patched because a dropship can leave without being opened: what was aboard is owed again, first in line.</summary>
         [HarmonyPostfix, HarmonyPatch(typeof(ItemDropship), nameof(ItemDropship.ShipLeave))]
         static void Left()
         {

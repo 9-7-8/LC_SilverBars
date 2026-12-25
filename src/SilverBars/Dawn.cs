@@ -1,7 +1,6 @@
 using System;
 using System.Linq.Expressions;
 using System.Reflection;
-using HarmonyLib;
 
 namespace SilverBars
 {
@@ -11,12 +10,15 @@ namespace SilverBars
     internal static class Dawn
     {
         internal const string Guid = "com.github.teamxiaolan.dawnlib";
+        // the bars' DawnLib keys (silverbars:silver_bar_<value>); saves made with DawnLib hold them, so they never change
+        const string KeyNamespace = "silverbars", KeyPrefix = "silver_bar_";
 
         internal static void Register()
         {
             if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(Guid)) return;
             try
             {
+                // DawnLib is only reached by name, so the mod loads the same without it
                 var lib = TypeFinder.Find("Dawn.DawnLib");
                 var infoT = TypeFinder.Find("Dawn.DawnItemInfo");
                 var builderT = TypeFinder.Find("Dawn.ItemInfoBuilder");
@@ -28,7 +30,7 @@ namespace SilverBars
                 if (from == null || define == null) { Plugin.Log.LogWarning("DawnLib is here but its DefineItem isn't as expected: its save may skip the bars"); return; }
                 var nothing = Expression.Lambda(typeof(Action<>).MakeGenericType(builderT), Expression.Empty(), Expression.Parameter(builderT, "b")).Compile();
                 foreach (var v in Bars.Values)
-                    define.Invoke(null, new[] { from.Invoke(null, new object[] { "silverbars", "silver_bar_" + v }), Bars.Items[v], nothing });
+                    define.Invoke(null, new[] { from.Invoke(null, new object[] { KeyNamespace, KeyPrefix + v }), Bars.Items[v], nothing });
                 Plugin.Log.LogInfo("The bars are known to DawnLib (silverbars:silver_bar_1 ... _10000): its save keeps them");
             }
             catch (Exception e)
