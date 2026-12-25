@@ -19,8 +19,18 @@ A bar is always worth exactly its value, whatever your other mods do to scrap.
 
 ## Good to know
 
-- Every player needs it.
+- Needs Lethal Company v81 and BepInEx 5. Every player needs it.
 - The bars never turn up on moons unless your pack switches it on (`Moons/AddToMoonLoot`).
-- Settings: bars per dropship run, the store on or off, the store price (1x by default).
+- Settings (BepInEx config, or LethalConfig in game): bars per dropship run, the store on or off, the store price (1x by default).
+- Rewards you are owed are saved with the game and lost only if the crew is fired.
 
-For modders: see the [GitHub page](https://github.com/9-7-8/LC_SilverBars) for the API.
+## Testing
+
+Pre-release. It has an automated self-test for the host. It has not yet been played with a second player.
+
+## For modders
+
+A small public API pays a crew in bars. See the
+[developer notes](https://github.com/9-7-8/LC_SilverBars/blob/HEAD/DEVELOPERS.md).
+
+Licence: [GPL-3.0](https://github.com/9-7-8/LC_SilverBars/blob/HEAD/LICENSE).
